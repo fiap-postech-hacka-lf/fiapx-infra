@@ -1,0 +1,69 @@
+# CI reutilizável do frontend (React + Vite).
+# Chamador: job "ci" com "uses: .../frontend-ci.yml@v1" e "secrets: inherit".
+# O job tem id "build" e nenhum "name:", para o check ser "ci / build", como nos serviços.
+# O repositório fornece: os scripts npm "lint", "test:coverage" (Vitest com relatório lcov
+# e threshold de cobertura) e "build", e o sonar-project.properties (projectKey e
+# sonar.javascript.lcov.reportPaths).
+name: frontend-ci
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Versão do Node
+        type: string
+        default: "22"
+      sonar-organization:
+        description: Organization key do SonarCloud
+        type: string
+        default: fiap-postech-hacka-lf
+    secrets:
+      SONAR_TOKEN:
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter código (histórico completo para o Sonar)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Conferir SONAR_TOKEN
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::Secret SONAR_TOKEN ausente. Use 'secrets: inherit' no chamador e confira o secret da org (em PR do Dependabot, o secret do Dependabot)."
+            exit 1
+          fi
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Testes e cobertura
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+      - name: Análise do SonarCloud
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.organization=${{ inputs.sonar-organization }}
+            -Dsonar.qualitygate.wait=true

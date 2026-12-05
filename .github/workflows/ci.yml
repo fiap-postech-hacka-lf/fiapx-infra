@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Check "ci / terraform". Os diretórios Terraform entram aqui à medida que forem criados.
+  ci:
+    uses: ./.github/workflows/terraform-ci.yml
+    with:
+      diretorios: '[]'
+
+  # Check "template". Sem filtro de caminho: um check obrigatório pulado deixaria o PR
+  # esperando para sempre.
+  template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Detectar o template
+        id: template
+        run: |
+          if [[ -f templates/servico-base/pom.xml ]]; then
+            echo "existe=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "existe=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::templates/servico-base ainda não existe; nada a testar."
+          fi
+
+      - name: Configurar Java
+        if: ${{ steps.template.outputs.existe == 'true' }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: templates/servico-base/pom.xml
+
+      - name: Testes e cobertura (sem Sonar)
+        if: ${{ steps.template.outputs.existe == 'true' }}
+        working-directory: templates/servico-base
+        run: ./mvnw -B verify
+
+      - name: Publicar relatório do JaCoCo
+        if: ${{ always() && hashFiles('templates/servico-base/target/site/jacoco/index.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-template
+          path: templates/servico-base/target/site/jacoco/
+          retention-days: 7

@@ -1,0 +1,83 @@
+# CI reutilizável de repositórios de infraestrutura.
+# Chamador: job "ci" com "uses: .../terraform-ci.yml@v1" (no fiapx-infra, caminho local).
+# Um único job "terraform" percorre os diretórios em laço (uma matrix mudaria o nome do
+# check para "ci / terraform (<dir>)" e quebraria o ruleset).
+name: terraform-ci
+
+on:
+  workflow_call:
+    inputs:
+      diretorios:
+        description: 'Diretórios Terraform em JSON (ex.: ["terraform/cluster"]); [] roda só os lints'
+        type: string
+        required: true
+      terraform-version:
+        description: Versão do Terraform
+        type: string
+        default: "1.15.8"
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Terraform
+        if: ${{ inputs.diretorios != '[]' }}
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: fmt, init, validate e test por diretório
+        env:
+          DIRETORIOS: ${{ inputs.diretorios }}
+        run: |
+          if ! jq -e 'type == "array"' <<< "$DIRETORIOS" > /dev/null; then
+            echo "::error::Input 'diretorios' não é uma lista JSON: $DIRETORIOS"
+            exit 1
+          fi
+          mapfile -t dirs < <(jq -r '.[]' <<< "$DIRETORIOS")
+          if [[ ${#dirs[@]} -eq 0 ]]; then
+            echo "Nenhum diretório Terraform: só os lints."
+            exit 0
+          fi
+          for dir in "${dirs[@]}"; do
+            echo "::group::$dir"
+            if [[ ! -d "$dir" ]]; then
+              echo "::error::Diretório '$dir' não existe no repositório."
+              exit 1
+            fi
+            terraform -chdir="$dir" fmt -check -recursive -diff
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate -no-color
+            if [[ -d "$dir/tests" ]]; then
+              terraform -chdir="$dir" test -no-color
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: shellcheck dos scripts
+        if: ${{ hashFiles('scripts/**/*.sh', 'local/**/*.sh') != '' }}
+        run: |
+          shopt -s globstar nullglob
+          shellcheck scripts/**/*.sh local/**/*.sh
+
+      - name: actionlint dos workflows
+        if: ${{ hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '' }}
+        env:
+          VERSAO: "1.7.12"
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          pacote="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$pacote" \
+            "https://github.com/rhysd/actionlint/releases/download/v${VERSAO}/actionlint_${VERSAO}_linux_amd64.tar.gz"
+          echo "${SHA256}  ${pacote}" | sha256sum --check
+          tar -xzf "$pacote" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: Validar o docker compose local
+        if: ${{ hashFiles('local/docker-compose.yml') != '' }}
+        run: docker compose -f local/docker-compose.yml config -q

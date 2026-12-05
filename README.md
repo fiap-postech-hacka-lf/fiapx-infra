@@ -10,7 +10,8 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 |---|---|
 | `.github/workflows/` | Reusable workflows e o `ci.yml` deste repositório |
 | `docs/` | Convenções |
-| `scripts/` | Administração da organização |
+| `scripts/` | Administração da organização e geração de serviços |
+| `templates/servico-base/` | Esqueleto dos 3 serviços Java |
 
 ## Scripts
 
@@ -20,7 +21,23 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 | `scripts/aplicar-ruleset.sh <repo> [--dry-run] [--forcar]` | Aplica o ruleset `main-protegida` (`scripts/ruleset-main.json`) na `main`, depois de conferir os checks obrigatórios |
 | `scripts/atualizar-credenciais.sh [--fixos] [--dry-run]` | Grava os secrets da org. Sem argumentos: os 3 da AWS. Com `--fixos`: SonarCloud (Actions e Dependabot) e Datadog |
 
-Todos são idempotentes e precisam do `gh` autenticado com o escopo `admin:org`.
+| `scripts/novo-servico.sh <svc> <sql\|dynamo\|sem-banco>` | Gera um serviço a partir do template e roda o `./mvnw verify` nele |
+
+Os três primeiros são idempotentes e precisam do `gh` autenticado com o escopo `admin:org`. O `novo-servico.sh` precisa do Docker e do `fiapx-arquitetura` clonado ao lado.
+
+## Template de serviço
+
+`templates/servico-base/` é a fonte única do que os serviços têm em comum: segurança (access token do Cognito), erros em `application/problem+json`, logs e métricas, mensageria SNS/SQS, contratos, Dockerfile, manifestos e workflows. A persistência define a variante, e os blocos `[SQL]` e `[DYNAMO]` são removidos conforme ela:
+
+| Variante | Serviço | Persistência e mensageria |
+|---|---|---|
+| `sql` | `fiapx-videos` | Postgres, Flyway, outbox e `mensagem_processada` |
+| `dynamo` | `fiapx-notificacao` | SDK do DynamoDB |
+| `sem-banco` | `fiapx-processador` | Publicação direta |
+
+O check `template` roda o `./mvnw verify` no template completo. Mudança que mexa nas marcas das variantes também é validada gerando as três.
+
+Os contratos em `templates/servico-base/src/test/resources/contratos/` são uma cópia do `fiapx-arquitetura` (commit em `VERSAO`), atualizada com `templates/servico-base/scripts/sincronizar-contratos.sh ../fiapx-arquitetura`.
 
 ## Reusable workflows
 

@@ -1,0 +1,28 @@
+# fiapx-servicobase
+
+Serviço **servicobase** do FIAP X (processador de vídeos, Hackathon SOAT Fase 5).
+Escopo: seção do serviço em `/home/rede/git/hacka-fase5/PLANEJAMENTO_FASE5.md`.
+
+## Comandos
+
+- `./mvnw verify`: testes e cobertura (precisa do Docker).
+- `docker compose -f ../fiapx-infra/local/docker-compose.yml up -d --wait`
+- `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`
+- `../fiapx-infra/local/jwt/gerar-token-dev.sh`: access token local.
+- `scripts/sincronizar-contratos.sh`: copia os contratos do `fiapx-arquitetura`.
+
+## Regras do serviço
+
+- Camadas hexagonais: `domain` e `application` não importam `adapters`, Spring Web nem AWS SDK.
+- Nenhum segredo versionado.
+- Cobertura ≥ 80% sem excluir pacote.
+- Contrato só muda por PR no `fiapx-arquitetura`.
+- Outbox só no Vídeos; o Processador publica direto (QD-06).
+- E-mail nunca vai para log (QD-03).
+- Correção no que veio do esqueleto: primeiro no template do `fiapx-infra`.
+
+## Regras comuns
+
+- Conventional Commits em português, no imperativo, resumo ≤ 50 caracteres.
+- Branch curta → PR → checks verdes → merge pelo Lenilson.
+- `~/git/fase4/` é só leitura; o planejamento fica em `/home/rede/git/hacka-fase5` (não publicar).

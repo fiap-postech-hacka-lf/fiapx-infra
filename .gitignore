@@ -1,0 +1,44 @@
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Backend e variáveis locais (contêm nome de bucket e segredos por conta)
+backend.hcl
+*.auto.tfvars
+terraform.tfvars
+!**/terraform.tfvars.example
+
+# Kubeconfig gerado localmente
+kubeconfig
+kubeconfig.*
+
+# Credenciais e chaves (nada de segredo versionado), inclusive local/jwt/*.pem
+.aws-credentials
+*.pem
+.env
+.env.*
+!.env.example
+
+# Ambiente local (docker compose / LocalStack)
+local/volume/
+
+# Builds locais (template do serviço e ferramentas Node)
+target/
+node_modules/
+
+# IDEs e sistema
+.idea/
+.vscode/
+.DS_Store
+*.log

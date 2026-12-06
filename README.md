@@ -10,6 +10,7 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 |---|---|
 | `.github/workflows/` | Reusable workflows e o `ci.yml` deste repositório |
 | `docs/` | Convenções |
+| `local/` | Ambiente local: docker compose, LocalStack, tokens de desenvolvimento ([README](local/README.md)) |
 | `scripts/` | Administração da organização e geração de serviços |
 | `templates/servico-base/` | Esqueleto dos 3 serviços Java |
 
@@ -22,6 +23,7 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 | `scripts/atualizar-credenciais.sh [--fixos] [--dry-run]` | Grava os secrets da org. Sem argumentos: os 3 da AWS. Com `--fixos`: SonarCloud (Actions e Dependabot) e Datadog |
 
 | `scripts/novo-servico.sh <svc> <sql\|dynamo\|sem-banco>` | Gera um serviço a partir do template e roda o `./mvnw verify` nele |
+| `scripts/comparar-esqueleto.sh <svc>` | Mostra onde um serviço diverge do template |
 
 Os três primeiros são idempotentes e precisam do `gh` autenticado com o escopo `admin:org`. O `novo-servico.sh` precisa do Docker e do `fiapx-arquitetura` clonado ao lado.
 

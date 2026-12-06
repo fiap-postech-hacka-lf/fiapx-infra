@@ -61,6 +61,9 @@ else
   echo "   secret $SECRET criado"
 fi
 
+TMP_JSON="$(umask 077 && mktemp)"
+trap 'rm -f "$TMP_JSON"' EXIT
+
 for i in $(seq 1 "$QUANTIDADE"); do
   nn="$(printf '%02d' "$i")"
   email="${USUARIO}+fiapx-t${nn}@${DOMINIO}"
@@ -76,10 +79,11 @@ for i in $(seq 1 "$QUANTIDADE"); do
       --message-action SUPPRESS >/dev/null
     situacao="criado"
   fi
-  # A senha vai pela entrada padrão, nunca como argumento (aparece no ps).
+  # A senha vai por um arquivo temporário 0600, nunca como argumento (aparece no ps).
+  # O aws lê o --cli-input-json duas vezes: stdin não serve.
   jq -n --arg pool "$POOL_ID" --arg u "$email" --arg s "$SENHA" \
-    '{UserPoolId: $pool, Username: $u, Password: $s, Permanent: true}' \
-    | aws cognito-idp admin-set-user-password --cli-input-json file:///dev/stdin
+    '{UserPoolId: $pool, Username: $u, Password: $s, Permanent: true}' > "$TMP_JSON"
+  aws cognito-idp admin-set-user-password --cli-input-json "file://$TMP_JSON"
   echo "   t${nn}: ${situacao}, senha garantida"
 done
 unset SENHA

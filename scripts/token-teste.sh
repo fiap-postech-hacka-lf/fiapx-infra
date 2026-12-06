@@ -32,8 +32,11 @@ POOL_ID="$(aws ssm get-parameter --name /fiapx/identidade/user-pool-id --query P
 CLIENT_ID="$(aws ssm get-parameter --name /fiapx/identidade/client-id-testes --query Parameter.Value --output text)"
 SENHA="$(aws secretsmanager get-secret-value --secret-id fiapx-usuarios-teste --query SecretString --output text | jq -r .senha)"
 
-# A senha vai por um arquivo JSON temporário em /dev/stdin, nunca como argumento (aparece no ps).
+# A senha vai por um arquivo temporário 0600, nunca como argumento (aparece no ps).
+# O aws lê o --cli-input-json duas vezes: stdin não serve.
+TMP_JSON="$(umask 077 && mktemp)"
+trap 'rm -f "$TMP_JSON"' EXIT
 jq -n --arg pool "$POOL_ID" --arg client "$CLIENT_ID" --arg u "$EMAIL" --arg s "$SENHA" \
-  '{UserPoolId: $pool, ClientId: $client, AuthFlow: "ADMIN_USER_PASSWORD_AUTH", AuthParameters: {USERNAME: $u, PASSWORD: $s}}' \
-  | aws cognito-idp admin-initiate-auth --cli-input-json file:///dev/stdin \
-      --query "AuthenticationResult.${CAMPO}" --output text
+  '{UserPoolId: $pool, ClientId: $client, AuthFlow: "ADMIN_USER_PASSWORD_AUTH", AuthParameters: {USERNAME: $u, PASSWORD: $s}}' > "$TMP_JSON"
+aws cognito-idp admin-initiate-auth --cli-input-json "file://$TMP_JSON" \
+  --query "AuthenticationResult.${CAMPO}" --output text

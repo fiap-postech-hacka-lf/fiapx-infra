@@ -1,0 +1,95 @@
+# Echo de diagnostico da borda (ADR-H-04): o whoami devolve os cabecalhos recebidos, o que
+# prova o x-correlation-id injetado pelo API Gateway. Rota /api/echo, protegida pelo
+# authorizer JWT. O corpo nunca deve ser impresso: ele devolve o Authorization.
+# Fica ate a F9. Aplicado pelo cluster.yml (envsubst do placeholder namespace).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fiapx-echo
+  namespace: ${namespace}
+  labels:
+    app: fiapx-echo
+    app.kubernetes.io/part-of: fiapx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fiapx-echo
+  template:
+    metadata:
+      labels:
+        app: fiapx-echo
+        app.kubernetes.io/part-of: fiapx
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: whoami
+          image: traefik/whoami:v1.12.0
+          args:
+            - --port=8080
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fiapx-echo
+  namespace: ${namespace}
+  labels:
+    app: fiapx-echo
+    app.kubernetes.io/part-of: fiapx
+spec:
+  type: ClusterIP
+  selector:
+    app: fiapx-echo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: fiapx-echo
+  namespace: ${namespace}
+  labels:
+    app.kubernetes.io/part-of: fiapx
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: PathPrefix(`/api/echo`)
+      services:
+        - name: fiapx-echo
+          port: 80

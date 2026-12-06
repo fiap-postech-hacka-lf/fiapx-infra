@@ -1,0 +1,151 @@
+# Sobe o ambiente efêmero: terraform apply de terraform/cluster (EKS, nodes, NLB, Traefik, KEDA,
+# SSM) -> manifestos de k8s/ -> smoke direto no NLB; depois terraform/mensageria (tópicos SNS).
+# Só por workflow_dispatch: merge no repositório não liga o EKS. Disparado pelo
+# scripts/subir-ambiente.sh como primeira etapa.
+name: Cluster
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ambiente
+  cancel-in-progress: false
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+  AWS_REGION: us-east-1
+  AWS_DEFAULT_REGION: us-east-1
+  NAMESPACE: fiapx
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Marcar o início
+        run: echo "INICIO=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Validar credenciais do Academy
+        run: |
+          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$AWS_SESSION_TOKEN" ]]; then
+            echo "::error::Secrets AWS_* ausentes: rode scripts/atualizar-credenciais.sh (fiapx-infra)."
+            exit 1
+          fi
+          if ! erro=$(aws sts get-caller-identity --query Account --output text 2>&1 >/dev/null); then
+            echo "::error::Credenciais AWS inválidas ou expiradas: rode scripts/atualizar-credenciais.sh (fiapx-infra). Detalhe: $erro"
+            exit 1
+          fi
+
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: terraform init e apply
+        run: |
+          account_id=$(aws sts get-caller-identity --query Account --output text)
+          terraform -chdir=terraform/cluster init -input=false \
+            -backend-config="bucket=fiapx-tfstate-${account_id}" \
+            -backend-config="key=fiapx-infra/cluster/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true"
+          terraform -chdir=terraform/cluster apply -input=false -auto-approve
+          {
+            echo "CLUSTER_NAME=$(terraform -chdir=terraform/cluster output -raw cluster_name)"
+            echo "NLB_DNS=$(terraform -chdir=terraform/cluster output -raw nlb_dns_name)"
+          } >> "$GITHUB_ENV"
+
+      - name: Configurar kubectl
+        uses: azure/setup-kubectl@v5
+
+      - name: Apontar o kubectl para o EKS
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Garantir o envsubst
+        run: |
+          if ! command -v envsubst > /dev/null; then
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends gettext-base
+          fi
+
+      - name: Esperar o KEDA
+        run: |
+          kubectl wait --namespace keda --for=condition=Available deployment/keda-operator --timeout=180s
+          kubectl wait --namespace keda --for=condition=Available deployment/keda-operator-metrics-apiserver --timeout=180s
+
+      # Lista explícita no envsubst: só ${namespace} é substituído.
+      - name: Namespace e echo
+        run: |
+          # shellcheck disable=SC2016
+          namespace="$NAMESPACE" envsubst '${namespace}' < k8s/namespace.yaml | kubectl apply -f -
+          # shellcheck disable=SC2016
+          namespace="$NAMESPACE" envsubst '${namespace}' < k8s/echo.yaml | kubectl apply -f -
+          kubectl rollout status deployment/fiapx-echo --namespace "$NAMESPACE" --timeout=120s
+
+      - name: Smoke direto no NLB
+        id: smoke
+        run: |
+          # O registro dos targets no NLB leva 2-3 min. O corpo do whoami nunca é impresso.
+          curl --fail --silent --show-error --output /dev/null --write-out 'HTTP %{http_code}\n' \
+            --max-time 10 --retry 24 --retry-delay 10 --retry-all-errors "http://${NLB_DNS}/api/echo"
+
+      - name: Resumo
+        if: ${{ always() }}
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          duracao=$(( $(date +%s) - INICIO ))
+          {
+            echo "### Cluster"
+            echo ""
+            echo "| Item | Valor |"
+            echo "|---|---|"
+            echo "| Cluster | \`${CLUSTER_NAME:-não criado}\` |"
+            echo "| NLB | \`${NLB_DNS:-}\` |"
+            echo "| Smoke \`/api/echo\` | ${SMOKE:-não executado} |"
+            printf '| Duração do job | %dm%02ds |\n' $((duracao / 60)) $((duracao % 60))
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  mensageria:
+    needs: cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: terraform init e apply
+        run: |
+          account_id=$(aws sts get-caller-identity --query Account --output text)
+          terraform -chdir=terraform/mensageria init -input=false \
+            -backend-config="bucket=fiapx-tfstate-${account_id}" \
+            -backend-config="key=fiapx-infra/mensageria/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true"
+          terraform -chdir=terraform/mensageria apply -input=false -auto-approve
+
+      - name: Resumo
+        run: |
+          {
+            echo "### Mensageria"
+            echo ""
+            echo '```'
+            terraform -chdir=terraform/mensageria output -no-color
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

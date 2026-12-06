@@ -20,7 +20,7 @@ segredo, token ou e-mail aparece aqui.
 | 2. Claims | Access token: `token_use=access`, `client_id`, `scope=aws.cognito.signin.user.admin`, `exp − iat = 3600`, **sem** `aud` e **sem** `email`. ID token: `aud`, `email`, `email_verified`, `token_use=id` |
 | 3. Resource Server | `GET /api/videos`: sem token 401; **access token 404** (passou na autenticação; a rota ainda não existe); ID token 401; token do `gerar-token-dev.sh` 401 |
 | 4. `AdminGetUser` | OK com a role `voclabs`: atributos `email`, `email_verified` e `sub`. Repetir de dentro de um pod (`LabRole`) na J1 |
-| 5. Lab encerrado | `initiate-auth` (`USER_PASSWORD_AUTH`, client de testes) respondeu `AuthenticationResult`. JWKS: **a confirmar** |
+| 5. Lab encerrado | `initiate-auth` (`USER_PASSWORD_AUTH`, client de testes) respondeu `AuthenticationResult`. JWKS: HTTP 200 |
 
 ## Decisões
 

@@ -1,0 +1,59 @@
+# Dependencias dos servicos no ambiente local. Os servicos Java e o frontend rodam fora do compose.
+# Uso: docker compose up -d --wait && ./verificar.sh
+name: fiapx-local
+
+services:
+  localstack:
+    # Tag fixa (nunca latest): as versoes novas podem exigir LOCALSTACK_AUTH_TOKEN
+    image: localstack/localstack:4.14.0
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      SERVICES: s3,sqs,sns,dynamodb,secretsmanager,ssm
+      AWS_DEFAULT_REGION: us-east-1
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+    volumes:
+      - ./localstack/init/ready.d:/etc/localstack/init/ready.d:ro
+    healthcheck:
+      # So fica saudavel quando todos os scripts de init terminarem com sucesso
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import json,sys,urllib.request;
+          r=json.load(urllib.request.urlopen('http://localhost:4566/_localstack/init/ready'));
+          sys.exit(0 if r['completed'] and all(s['state']=='SUCCESSFUL' for s in r['scripts']) else 1)
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  postgres-videos:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: videos
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-videos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "videos"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-videos:

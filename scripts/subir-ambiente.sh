@@ -64,6 +64,11 @@ fi
 echo
 echo "== 1) Cluster e mensageria: fiapx-infra / cluster.yml"
 cronometrar "cluster.yml" disparar_e_esperar fiapx-infra cluster.yml
+# Aponta o kubectl local para o cluster novo (o contexto antigo pode ser de outra conta).
+if ! $DRY_RUN; then
+  aws eks update-kubeconfig --name "$(aws ssm get-parameter --name /fiapx/cluster/nome --query Parameter.Value --output text)" --alias fiapx > /dev/null
+  echo "   kubectl: contexto fiapx"
+fi
 
 echo
 echo "== 2) Borda: fiapx-infra / persistente.yml stack=borda"

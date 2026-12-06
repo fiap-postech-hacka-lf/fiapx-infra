@@ -18,7 +18,7 @@ jobs:
   ci:
     uses: ./.github/workflows/terraform-ci.yml
     with:
-      diretorios: '["terraform/identidade"]'
+      diretorios: '["terraform/identidade", "terraform/cluster"]'
 
   # Check "template". Sem filtro de caminho: um check obrigatório pulado deixaria o PR
   # esperando para sempre.

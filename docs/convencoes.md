@@ -48,15 +48,57 @@ No contêiner (EKS) todos usam a porta 8080.
 | Deployment, Service e label | `fiapx-<svc>`, `fiapx-<svc>` (ClusterIP 8080) e `app: fiapx-<svc>` (o CD procura os pods por esse label) |
 | ConfigMap e Secret | `fiapx-<svc>-config` e `fiapx-<svc>-secret`, gerados pelo CD a partir dos outputs do `infra/` |
 | Rotas externas | Só o Vídeos (`PathPrefix(/api/videos)`) e o frontend (`/`) têm `IngressRoute` |
-| Escala | HPA por CPU no Vídeos e na Notificação; o Processador escala por `ScaledObject` do KEDA e não tem HPA (os dois juntos brigariam pelas réplicas) |
+| Escala | HPA por CPU no Vídeos (2 a 3 réplicas); a Notificação fica com 1 réplica (RFC-H-01); o Processador escala por `ScaledObject` do KEDA e não tem HPA (os dois juntos brigariam pelas réplicas) |
 | Tags do Datadog | `service=fiapx-<svc>`, `env=prd`, `version=<sha curto>` |
 
 ## Terraform
 
-- Backend S3 `fiapx-tfstate-<accountId>` em `us-east-1`, `use_lockfile = true`, key `<nome-do-repo>/terraform.tfstate`. Os workflows calculam o nome do bucket pela conta (`aws sts get-caller-identity`).
+- Backend S3 `fiapx-tfstate-<accountId>` em `us-east-1`, `use_lockfile = true`, key `<nome-do-repo>/terraform.tfstate` (no `fiapx-infra`, uma por stack: `fiapx-infra/<stack>/terraform.tfstate`). Os workflows calculam o nome do bucket pela conta (`aws sts get-caller-identity`).
 - `backend.tf` só com `backend "s3" {}`; provider AWS `~> 6.0`; `required_version = ">= 1.10.0, < 2.0.0"`; Terraform 1.15.8 no CI.
 - Contrato entre o `infra/` de cada serviço e o CD: `infra/outputs.tf` expõe `ecr_repository_url`, `app_config` (vira o ConfigMap) e `app_secrets` (`sensitive`, vira o Secret).
 - Parâmetros SSM em `/fiapx/<origem>/<nome>` (ADR-H-14). O CD só faz deploy se `/fiapx/cluster/nome` existir.
+- **Bucket S3 no Academy:** não usar `aws_s3_bucket` (uma SCP nega `s3:GetBucketObjectLockConfiguration`). Criar com `aws_cloudformation_stack`, manter CORS, criptografia, política e notificação como recursos normais e esvaziar o bucket antes do destroy. Modelo em `poc/presign/terraform/main.tf`.
+
+## Stacks do `fiapx-infra`
+
+| Stack | Ciclo de vida | Quem aplica | Conteúdo |
+|---|---|---|---|
+| `terraform/cluster` | efêmera | `cluster.yml` | EKS, node group, metrics-server, NLB, Traefik, KEDA |
+| `terraform/mensageria` | efêmera | `cluster.yml`, depois do cluster | 2 tópicos SNS |
+| `terraform/identidade` | **persistente** | `persistente.yml stack=identidade` | User pool e 2 app clients |
+| `terraform/borda` | **persistente** | `persistente.yml stack=borda`, em cada subida | HTTP API, JWT authorizer, rotas e throttling |
+| `poc/presign/terraform` | temporária | local | Bucket e fila da PoC |
+
+## Parâmetros SSM
+
+Nenhum segredo vai para o SSM.
+
+| Parâmetro | Dono | Quem consome |
+|---|---|---|
+| `/fiapx/cluster/nome` | cluster | CD e scripts. É o sinal de "ambiente ligado" |
+| `/fiapx/cluster/nlb-dns` | cluster | borda |
+| `/fiapx/cluster/vpc-id`, `subnet-ids`, `node-security-group-id` | cluster | `infra/` dos serviços (RDS) |
+| `/fiapx/mensageria/video-eventos-arn`, `processamento-eventos-arn` | mensageria | `infra/` dos consumidores e `app_config` dos produtores |
+| `/fiapx/identidade/user-pool-id`, `issuer`, `client-id-frontend`, `client-id-testes` | identidade | borda, serviços (`COGNITO_ISSUER`, `COGNITO_CLIENT_IDS`), frontend e scripts |
+| `/fiapx/borda/api-url`, `api-id` | borda | CORS do bucket, smoke e Postman |
+
+## Nomes na AWS
+
+| Recurso | Nome |
+|---|---|
+| Cluster e node group | `fiapx`, `fiapx-nodes` |
+| NLB e target group | `fiapx-nlb`, `fiapx-traefik` |
+| Diagnóstico da borda | `fiapx-echo`, em `/api/echo` |
+| User pool e clients | `fiapx-usuarios`; `fiapx-frontend` e `fiapx-testes` |
+| HTTP API, authorizer e log group | `fiapx-api`, `fiapx-cognito`, `/aws/apigateway/fiapx-api` |
+| Secrets persistentes | `fiapx-notificacao-smtp`, `fiapx-usuarios-teste` |
+
+## Persistência e destruição
+
+- **Persistentes (lista fechada):** bucket de state, stacks `identidade` e `borda`, os 2 secrets, os parâmetros `/fiapx/identidade/*` e `/fiapx/borda/*` e o log group da API. O `verificar-orfaos.sh` os lista à parte e não falha por eles.
+- Tudo o mais é efêmero e precisa ser destrutível sem passo manual: secrets com `recovery_window_in_days = 0`, ECR com `force_delete` e log groups criados pelo Terraform com retenção curta.
+- Destruir uma persistente é manual: `scripts/destruir-stack.sh <stack> --persistente`.
+- Os secrets persistentes são gravados por script, com o valor pela entrada padrão, nunca pelo Terraform.
 
 ## Git e pull requests
 

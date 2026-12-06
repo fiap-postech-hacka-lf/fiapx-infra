@@ -10,9 +10,12 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 |---|---|
 | `.github/workflows/` | Reusable workflows e o `ci.yml` deste repositório |
 | `docs/` | Convenções |
+| `k8s/` | Namespace e echo de diagnóstico da borda |
 | `local/` | Ambiente local: docker compose, LocalStack, tokens de desenvolvimento ([README](local/README.md)) |
-| `scripts/` | Administração da organização e geração de serviços |
+| `poc/` | Provas de conceito (KEDA, Cognito, URL pré-assinada, ffmpeg, SMTP), com os resultados |
+| `scripts/` | Ambiente na AWS, administração da organização e geração de serviços |
 | `templates/servico-base/` | Esqueleto dos 3 serviços Java |
+| `terraform/` | Stacks `cluster`, `mensageria`, `identidade` e `borda` |
 
 ## Scripts
 
@@ -21,11 +24,31 @@ A documentação de arquitetura fica no [`fiapx-arquitetura`](https://github.com
 | `scripts/criar-repos.sh [--dry-run]` | Cria os 6 repositórios na org, aplica as configurações padrão e clona no workspace local |
 | `scripts/aplicar-ruleset.sh <repo> [--dry-run] [--forcar]` | Aplica o ruleset `main-protegida` (`scripts/ruleset-main.json`) na `main`, depois de conferir os checks obrigatórios |
 | `scripts/atualizar-credenciais.sh [--fixos] [--dry-run]` | Grava os secrets da org. Sem argumentos: os 3 da AWS. Com `--fixos`: SonarCloud (Actions e Dependabot) e Datadog |
-
 | `scripts/novo-servico.sh <svc> <sql\|dynamo\|sem-banco>` | Gera um serviço a partir do template e roda o `./mvnw verify` nele |
 | `scripts/comparar-esqueleto.sh <svc>` | Mostra onde um serviço diverge do template |
 
 Os três primeiros são idempotentes e precisam do `gh` autenticado com o escopo `admin:org`. O `novo-servico.sh` precisa do Docker e do `fiapx-arquitetura` clonado ao lado.
+
+## Subir e destruir o ambiente
+
+O ambiente só fica ligado durante o trabalho (cerca de US$ 0,30 por hora; ver a [RFC-H-01](https://github.com/fiap-postech-hacka-lf/fiapx-arquitetura/blob/main/docs/rfc/RFC-H-01-capacidade-e-custo.md)). Depois de renovar as credenciais:
+
+| Passo | Comando | Duração |
+|---|---|---|
+| Subir tudo (cluster, mensageria, borda, serviços, smoke e usuários de teste) | `scripts/subir-ambiente.sh` | ~15 min sem os serviços |
+| Conferir a borda | `scripts/smoke-borda.sh` | < 1 min |
+| Destruir e conferir órfãos | `scripts/destruir-ambiente.sh` | ~12 min |
+
+**Sempre destrua no fim da sessão**, mesmo que algo tenha falhado. A URL da API é fixa e responde 503 enquanto o cluster está desligado.
+
+| Script de apoio | O que faz |
+|---|---|
+| `scripts/bootstrap-state.sh` | Cria o bucket de state (uma vez por conta) |
+| `scripts/verificar-orfaos.sh` | Lista o que sobrou na conta (só leitura) |
+| `scripts/destruir-stack.sh <stack>` | Destrói uma stack isolada |
+| `scripts/seed-usuarios.sh [--quantidade N]` | Cria os usuários de teste no Cognito |
+| `scripts/token-teste.sh [NN] [--id]` | Imprime o token de um usuário de teste |
+| `scripts/gravar-segredo-smtp.sh` | Grava o secret do SMTP, lendo a senha sem eco |
 
 ## Template de serviço
 
@@ -62,7 +85,7 @@ O `servico-cd.yml` só faz deploy a partir de `workflow_dispatch` ou do CI de pu
 
 ## Rotina de cada sessão do AWS Academy
 
-As credenciais do Learner Lab expiram em poucas horas. No início de **toda** sessão:
+As credenciais do Learner Lab expiram em 4 horas. No início de **toda** sessão (clique em *Start Lab* mesmo que ele já esteja ligado):
 
 1. copie o bloco de "AWS Details → AWS CLI" para `~/.aws/credentials` (perfil `default`);
 2. rode `scripts/atualizar-credenciais.sh`, que valida as credenciais, mostra o account ID e atualiza os secrets `AWS_*` da org.

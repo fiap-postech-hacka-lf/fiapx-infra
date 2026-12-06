@@ -35,4 +35,4 @@ Confirmado: 720p fica 1280×720, 1080p fica 1920×1080, 4K vira 1920×1080 e ret
 - Tempos sem download e upload.
 
 ## QF3-04 (decidida em 2026-12-06)
-CPU 700m / 2; memória 768Mi / 1536Mi; `ephemeral-storage` 2Gi / 4Gi; `maxReplicaCount` 4; zip `STORED` (ganho do `DEFLATED` de 1 a 2%).
+CPU **500m** / 2 (a primeira proposta, 700m, não garantia 4 workers: ver a RFC-H-01 no `fiapx-arquitetura`); memória 768Mi / 1536Mi; `ephemeral-storage` 2Gi / 4Gi; `maxReplicaCount` 4; zip `STORED` (ganho do `DEFLATED` de 1 a 2%).

@@ -4,7 +4,7 @@
 # cabeçalho Authorization.
 #
 # Uso: scripts/smoke-borda.sh [--sem-throttling]
-#   --sem-throttling: pula a verificação 10 (80 POST em paralelo)
+#   --sem-throttling: pula a verificação 10 (300 POST)
 # Lê do SSM /fiapx/borda/api-url e /fiapx/cluster/nlb-dns. Os tokens vêm do token-teste.sh
 # (usuário 01). O token "de outra chave" vem de local/jwt/gerar-token-dev.sh.
 # Saída: 0 se tudo passar, 1 se alguma verificação falhar.
@@ -89,13 +89,13 @@ else
   fail 9 "GET / sem token -> 404 do Traefik" "obtido $status: $(head -c 120 "$TMP/s9.corpo")"
 fi
 
-# 10. Throttling de POST /api/videos (RP10): 80 em paralelo com token válido, pelo menos um 429.
+# 10. Throttling de POST /api/videos (RP10): 300 em paralelo (100 por vez) com token válido, pelo menos um 429.
 if $THROTTLING; then
-  seq 1 80 | xargs -P 80 -I{} curl --silent --output /dev/null --max-time 20 --write-out '%{http_code}\n' \
+  seq 1 300 | xargs -P 100 -I{} curl --silent --output /dev/null --max-time 20 --write-out '%{http_code}\n' \
     -X POST -H "Authorization: Bearer $TOKEN_ACCESS" "$API/api/videos" > "$TMP/s10.codigos" || true
   n429=$(grep -c '^429$' "$TMP/s10.codigos" || true)
   resumo=$(sort "$TMP/s10.codigos" | uniq -c | awk '{printf "%s×%s ", $1, $2}')
-  if [[ "$n429" -ge 1 ]]; then pass 10 "80 POST /api/videos em paralelo -> pelo menos um 429" "$resumo"; else fail 10 "80 POST /api/videos em paralelo -> pelo menos um 429" "$resumo"; fi
+  if [[ "$n429" -ge 1 ]]; then pass 10 "300 POST /api/videos em paralelo -> pelo menos um 429" "$resumo"; else fail 10 "300 POST /api/videos em paralelo -> pelo menos um 429" "$resumo"; fi
 else
   echo "SKIP  10   throttling (--sem-throttling)"
 fi

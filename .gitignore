@@ -42,3 +42,4 @@ node_modules/
 .vscode/
 .DS_Store
 *.log
+poc/keda/saida-j1.txt

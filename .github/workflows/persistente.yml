@@ -1,0 +1,88 @@
+# Aplica uma stack persistente (identidade ou borda). Só por workflow_dispatch.
+# Não existe destroy aqui: destruir uma persistente é manual (destruir-stack.sh --persistente).
+name: Stack persistente
+
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: Stack persistente a aplicar
+        type: choice
+        options:
+          - identidade
+          - borda
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ambiente
+  cancel-in-progress: false
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+  AWS_REGION: us-east-1
+  AWS_DEFAULT_REGION: us-east-1
+  TF_IN_AUTOMATION: "true"
+  STACK: ${{ inputs.stack }}
+
+jobs:
+  aplicar:
+    name: aplicar ${{ inputs.stack }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validar credenciais do Academy
+        run: |
+          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$AWS_SESSION_TOKEN" ]]; then
+            echo "::error::Secrets AWS_* ausentes: rode scripts/atualizar-credenciais.sh (fiapx-infra)."
+            exit 1
+          fi
+          if ! erro=$(aws sts get-caller-identity --query Account --output text 2>&1 >/dev/null); then
+            echo "::error::Credenciais AWS inválidas ou expiradas: rode scripts/atualizar-credenciais.sh (fiapx-infra). Detalhe: $erro"
+            exit 1
+          fi
+
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Conferir a stack
+        run: |
+          if [[ ! -d "terraform/$STACK" ]]; then
+            echo "::error::terraform/$STACK ainda não existe nesta versão do repositório."
+            exit 1
+          fi
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: |
+          account_id=$(aws sts get-caller-identity --query Account --output text)
+          terraform -chdir="terraform/$STACK" init -input=false \
+            -backend-config="bucket=fiapx-tfstate-${account_id}" \
+            -backend-config="key=fiapx-infra/${STACK}/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="use_lockfile=true"
+
+      - name: terraform plan
+        run: terraform -chdir="terraform/$STACK" plan -input=false -no-color -out=tfplan
+
+      - name: terraform apply
+        run: terraform -chdir="terraform/$STACK" apply -input=false -no-color tfplan
+
+      - name: Resumo
+        run: |
+          {
+            echo "### Stack persistente \`$STACK\` aplicada"
+            echo
+            echo '```'
+            terraform -chdir="terraform/$STACK" output -no-color
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -107,12 +107,16 @@ checar "tabelas DynamoDB fiapx-*" \
   aws dynamodb list-tables --query "TableNames[?starts_with(@, 'fiapx-')]"
 checar "buckets fiapx-videos-*/fiapx-poc-*" \
   aws s3api list-buckets --query "Buckets[?starts_with(Name, 'fiapx-videos-') || starts_with(Name, 'fiapx-poc-')].Name"
+checar "stacks do CloudFormation fiapx-* (fora DELETE_COMPLETE)" \
+  aws cloudformation list-stacks \
+    --stack-status-filter CREATE_IN_PROGRESS CREATE_FAILED CREATE_COMPLETE ROLLBACK_IN_PROGRESS ROLLBACK_FAILED ROLLBACK_COMPLETE DELETE_IN_PROGRESS DELETE_FAILED UPDATE_IN_PROGRESS UPDATE_COMPLETE_CLEANUP_IN_PROGRESS UPDATE_COMPLETE UPDATE_FAILED UPDATE_ROLLBACK_IN_PROGRESS UPDATE_ROLLBACK_FAILED UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS UPDATE_ROLLBACK_COMPLETE REVIEW_IN_PROGRESS IMPORT_IN_PROGRESS IMPORT_COMPLETE IMPORT_ROLLBACK_IN_PROGRESS IMPORT_ROLLBACK_FAILED IMPORT_ROLLBACK_COMPLETE \
+    --query "StackSummaries[?starts_with(StackName, 'fiapx-')].[StackName,StackStatus]"
 checar "secrets fiapx-* efêmeros" \
   aws secretsmanager list-secrets \
     --query "SecretList[?starts_with(Name, 'fiapx-') && Name != 'fiapx-notificacao-smtp' && Name != 'fiapx-usuarios-teste'].Name"
-checar "parâmetros SSM /fiapx/cluster/ e /fiapx/mensageria/" \
+checar "parâmetros SSM /fiapx/cluster/, /fiapx/mensageria/ e /fiapx/videos/" \
   aws ssm describe-parameters \
-    --parameter-filters "Key=Name,Option=BeginsWith,Values=/fiapx/cluster/,/fiapx/mensageria/" \
+    --parameter-filters "Key=Name,Option=BeginsWith,Values=/fiapx/cluster/,/fiapx/mensageria/,/fiapx/videos/" \
     --query 'Parameters[].Name'
 checar "log groups fiapx-* efêmeros" \
   aws logs describe-log-groups \

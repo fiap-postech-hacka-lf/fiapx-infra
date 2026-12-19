@@ -18,6 +18,10 @@ on:
         description: Versão do Terraform usada para validar o infra/
         type: string
         default: "1.15.8"
+      pacotes-apt:
+        description: Pacotes do apt instalados antes do Maven, separados por espaço, por exemplo ffmpeg. Vazio não instala nada
+        type: string
+        default: ""
     secrets:
       SONAR_TOKEN:
         required: true
@@ -38,6 +42,15 @@ jobs:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
           cache: maven
+
+      - name: Instalar pacotes do apt
+        if: ${{ inputs.pacotes-apt != '' }}
+        env:
+          PACOTES: ${{ inputs.pacotes-apt }}
+        run: |
+          read -r -a pacotes <<< "$PACOTES"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${pacotes[@]}"
 
       - name: Conferir SONAR_TOKEN
         env:

@@ -73,6 +73,8 @@ Os contratos em `templates/servico-base/src/test/resources/contratos/` são uma 
 | `terraform-ci.yml` | Este repositório (caminho local) | `ci / terraform` |
 | `servico-cd.yml` | Serviços e frontend, depois do CI verde na `main` | — |
 
+O `servico-ci.yml` aceita o input opcional `pacotes-apt` (lista separada por espaço, padrão vazio), que instala pacotes do apt antes do Maven; o `fiapx-processador` passa `ffmpeg`.
+
 Os chamadores usam o job `ci` (ou `cd`), `secrets: inherit` e a tag móvel `@v1`. Uma mudança compatível é validada num repositório e só então a tag é movida (`git tag -f v1 && git push -f origin v1`, mais o `v1.x.y` imutável). Mudança incompatível vira `v2`.
 
 O `servico-cd.yml` só faz deploy a partir de `workflow_dispatch` ou do CI de push no próprio repositório. Antes do deploy ele confere o ambiente:

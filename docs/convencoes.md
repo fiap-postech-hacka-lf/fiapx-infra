@@ -58,6 +58,7 @@ No contêiner (EKS) todos usam a porta 8080.
 - Contrato entre o `infra/` de cada serviço e o CD: `infra/outputs.tf` expõe `ecr_repository_url`, `app_config` (vira o ConfigMap) e `app_secrets` (`sensitive`, vira o Secret).
 - Parâmetros SSM em `/fiapx/<origem>/<nome>` (ADR-H-14). O CD só faz deploy se `/fiapx/cluster/nome` existir.
 - **Bucket S3 no Academy:** não usar `aws_s3_bucket` (uma SCP nega `s3:GetBucketObjectLockConfiguration`). Criar com `aws_cloudformation_stack`, manter CORS, criptografia, política e notificação como recursos normais e esvaziar o bucket antes do destroy. Modelo em `poc/presign/terraform/main.tf`.
+- **Esvaziar bucket no destroy:** o `infra/` do serviço pode expor o output opcional `buckets_para_esvaziar` (lista de nomes). O `destruir-stack.sh` lê o output antes do `destroy` e roda `aws s3 rm --recursive` em cada bucket que existir (só para buckets sem versionamento). O `verificar-orfaos.sh` também lista as stacks do CloudFormation `fiapx-*` fora de `DELETE_COMPLETE` e os parâmetros `/fiapx/videos/`.
 
 ## Stacks do `fiapx-infra`
 

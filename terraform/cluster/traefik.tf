@@ -54,6 +54,15 @@ resource "helm_release" "traefik" {
         enabled = true
         format  = "json"
       }
+
+      # Requests para o scheduler contar o Traefik (RFC-H-01: com 100m os 4 workers do Processador
+      # continuam garantidos). Sem limite de CPU: o gateway nao e estrangulado num pico.
+      resources = {
+        requests = {
+          cpu    = "100m"
+          memory = "64Mi"
+        }
+      }
     })
   ]
 

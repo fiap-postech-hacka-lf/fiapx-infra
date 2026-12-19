@@ -108,6 +108,15 @@ run "plano_padrao" {
   }
 
   assert {
+    condition = (
+      yamldecode(helm_release.traefik.values[0]).resources.requests.cpu == "100m" &&
+      yamldecode(helm_release.traefik.values[0]).resources.requests.memory == "64Mi" &&
+      !can(yamldecode(helm_release.traefik.values[0]).resources.limits)
+    )
+    error_message = "Traefik com requests de 100m/64Mi e sem limites (F4-k)."
+  }
+
+  assert {
     condition     = helm_release.keda.version == "2.21.1" && helm_release.keda.namespace == "keda" && helm_release.keda.atomic
     error_message = "KEDA com versão fixada, namespace keda e atomic."
   }
